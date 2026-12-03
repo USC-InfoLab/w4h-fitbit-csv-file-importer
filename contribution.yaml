@@ -45,3 +45,17 @@ inputs:
     type: files
     required: false
     summary: A Fitbit account CSV export you downloaded.
+    # Select importer suggests this importer for dropped files that match (w4h-app importerDetect.js).
+    # The importer still checks the files itself (mapping.check_recognized).
+    keywords: [fitbit, fitabase]
+    detect_headers:
+      - Id,ActivityDate
+      - Id,ActivityDay
+      - Id,ActivityHour
+      - Id,ActivityMinute
+      - Id,SleepDay
+      - Id,Time,Value
+      - Id,Date,Value,LogId
+      - Id,Date,WeightKg
+      - Id,Date,Timestamp,Latitude,Longitude
+      - Id,StartDate,EndDate

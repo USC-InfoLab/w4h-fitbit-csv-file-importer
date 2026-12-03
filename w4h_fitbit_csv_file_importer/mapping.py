@@ -6,6 +6,7 @@ the time axis; a lone full timestamp/date is the axis; lat/lon pair is geo; rema
 numeric columns are values (none when there is no time axis); dedupe covers subject + time.
 """
 
+import os
 import re
 from pathlib import Path
 
@@ -116,6 +117,48 @@ def build_signal(profile: dict) -> dict:
     return signal
 
 
+DEVICE_LABEL = "Fitbit"
+EXPECTED_FILES = "Fitbit export CSVs such as dailyActivity_merged.csv or heartrate_seconds_merged.csv"
+
+# A trimmed Fitbit export (some columns dropped) still has Id plus a Fitbit time column.
+_FITBIT_TIME_COLUMNS = {"activitydate", "activityday", "activityhour", "activityminute", "sleepday"}
+
+
+def _looks_like_fitbit(signal: dict) -> bool:
+    canon = {canonicalize_header(c.get("source") or c["name"]) for c in signal["columns"] if not c.get("injected")}
+    return "id" in canon and bool(canon & (_FITBIT_TIME_COLUMNS | {"logid"}))
+
+
+class UnrecognizedFilesError(ValueError):
+    """None of the files look like this importer's format: nothing is loaded."""
+
+
+def check_recognized(manifest: dict) -> list[str]:
+    """Sanity check that the files are Fitbit files before anything is loaded.
+
+    A file is recognized when it matches one of this importer's known shapes.
+    If none is, refuse (the wrong importer was probably chosen). If only some are,
+    warn and list the others; they get the generic mapping.
+    Set W4H_ALLOW_UNRECOGNIZED=1 to load unrecognized files anyway (CLI only).
+    """
+    unknown = [sig["file"] for sig in manifest.get("signals", []) if not (bool(sig.get("matched_shape")) or _looks_like_fitbit(sig))]
+    if not unknown:
+        return []
+    if os.environ.get("W4H_ALLOW_UNRECOGNIZED", "").strip() in ("1", "true", "yes"):
+        return unknown
+    shown = ", ".join(unknown[:5]) + (f" and {len(unknown) - 5} more" if len(unknown) > 5 else "")
+    if len(unknown) == len(manifest.get("signals", [])):
+        raise UnrecognizedFilesError(
+            f"None of these files look like {DEVICE_LABEL} files (expected {EXPECTED_FILES}). "
+            f"Nothing was loaded. Check that you chose the right importer. Files: {shown}"
+        )
+    print(
+        f"WARNING: {len(unknown)} file(s) do not look like {DEVICE_LABEL} files and get a generic mapping: {shown}",
+        flush=True,
+    )
+    return unknown
+
+
 def build_manifest(profiles: list[dict]) -> dict:
     signals, counts = [], {}
     for profile in profiles:
@@ -127,6 +170,7 @@ def build_manifest(profiles: list[dict]) -> dict:
         signals.append(sig)
     manifest = {"vendor": VENDOR, "format": "csv", "version": "1.0.0", "signals": signals}
     apply_catalog(manifest)
+    check_recognized(manifest)
     return manifest
 
 
